@@ -1,100 +1,39 @@
-
-name: Build Follow Exchange TH V4 APK
+name: Build Android APK
 
 on:
   push:
+    branches: [ "**" ]
   workflow_dispatch:
-
-permissions:
-  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
+    defaults:
+      run:
+        working-directory: FollowExchangeTH_V4_OneScanTap
+
     steps:
-      - name: Checkout repository
+      - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install Java 17
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: 'temurin'
           java-version: '17'
 
-      - name: Extract project ZIP
-        shell: bash
-        run: |
-          set -e
-
-          ZIP=$(find . -maxdepth 2 -type f -iname "*.zip" \
-            -not -path "./.git/*" | head -n 1)
-
-          if [ -z "$ZIP" ]; then
-            echo "::error::Project ZIP not found"
-            exit 1
-          fi
-
-          mkdir -p /tmp/project
-          unzip -oq "$ZIP" -d /tmp/project
-
-          MAIN=$(find /tmp/project -type d \
-            -path "*/app/src/main" | head -n 1)
-
-          if [ -z "$MAIN" ]; then
-            echo "::error::app/src/main not found in ZIP"
-            exit 1
-          fi
-
-          ROOT="${MAIN%/app/src/main}"
-          cp -a "$ROOT"/. .
-
-          test -f app/src/main/AndroidManifest.xml
-
-      - name: Prepare Gradle
-        shell: bash
-        run: |
-          set -e
-
-          if [ ! -f settings.gradle ] && \
-             [ ! -f settings.gradle.kts ]; then
-            cat > settings.gradle <<'EOF'
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-          dependencyResolutionManagement {
-              repositoriesMode.set(
-                  RepositoriesMode.FAIL_ON_PROJECT_REPOS
-              )
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          rootProject.name = 'FollowExchangeTH'
-          include ':app'
-          EOF
-          fi
-
-          if [ ! -f gradle.properties ]; then
-            echo "android.useAndroidX=true" > gradle.properties
-          fi
-
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
 
       - name: Build Debug APK
-        run: gradle :app:assembleDebug --stacktrace
+        run: ./gradlew assembleDebug
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FollowExchangeTH-V4-APK
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+          name: FollowExchangeTH_V4-debug-apk
+          path: FollowExchangeTH_V4_OneScanTap/app/build/outputs/apk/debug/app-debug.apk
