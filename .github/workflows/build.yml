@@ -22,21 +22,103 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
-      - name: Locate project root & prepare Gradle Wrapper
-        id: locate
+      - name: Unpack ZIP & prepare Android project
+        id: prep
         run: |
-          PROJECT_DIR=$(dirname "$(find . -maxdepth 3 -name 'settings.gradle' -o -name 'settings.gradle.kts' | head -n 1)")
-          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "." ]; then
-            if [ -f "app/build.gradle" ] || [ -f "app/build.gradle.kts" ]; then
-              PROJECT_DIR="."
-            else
-              echo "ไม่พบโฟลเดอร์โปรเจกต์ Android (settings.gradle หรือ app/build.gradle)"
-              ls -la
-              exit 1
-            fi
+          ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ไม่พบไฟล์ .zip ใน repo"
+            exit 1
           fi
-          echo "Using project directory: $PROJECT_DIR"
+
+          mkdir -p build_src
+          unzip -q -o "$ZIP_FILE" -d build_src
+
+          PROJECT_DIR=$(dirname "$(find build_src -name "AndroidManifest.xml" | head -n 1)")
+          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "." ]; then
+            echo "ไม่พบ AndroidManifest.xml ในไฟล์ zip"
+            exit 1
+          fi
+
+          # กรณี AndroidManifest.xml อยู่ที่ .../app/src/main ให้ถอยขึ้นไป 2 ชั้นเป็นโฟลเดอร์โปรเจกต์
+          if [ "$(basename "$(dirname "$PROJECT_DIR")")" = "app" ]; then
+            PROJECT_DIR=$(dirname "$(dirname "$PROJECT_DIR")")
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR"
           echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+          if [ ! -f "$PROJECT_DIR/settings.gradle" ] && [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
+            cat << 'EOF' > "$PROJECT_DIR/settings.gradle"
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "FollowExchangeTH_V4_OneScanTap"
+include ':app'
+EOF
+          fi
+
+          if [ ! -f "$PROJECT_DIR/build.gradle" ] && [ ! -f "$PROJECT_DIR/build.gradle.kts" ]; then
+            cat << 'EOF' > "$PROJECT_DIR/build.gradle"
+plugins {
+    id 'com.android.application' version '8.2.2' apply false
+}
+EOF
+          fi
+
+          if [ ! -f "$PROJECT_DIR/app/build.gradle" ] && [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            mkdir -p "$PROJECT_DIR/app"
+            cat << 'EOF' > "$PROJECT_DIR/app/build.gradle"
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.followexchange.th'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.followexchange.th"
+        minSdk 24
+        targetSdk 34
+        versionCode 4
+        versionName "4.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'com.google.android.material:material:1.11.0'
+}
+EOF
+          fi
+
           cd "$PROJECT_DIR"
           if [ ! -f "./gradlew" ]; then
             gradle wrapper --gradle-version 8.4 --distribution-type bin
@@ -45,11 +127,11 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          cd "${{ steps.locate.outputs.dir }}"
+          cd "${{ steps.prep.outputs.dir }}"
           ./gradlew assembleDebug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: FollowExchangeTH_V4-debug-apk
-          path: "${{ steps.locate.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk"
+          path: "${{ steps.prep.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk"
