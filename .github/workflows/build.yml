@@ -9,10 +9,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
-    defaults:
-      run:
-        working-directory: FollowExchangeTH_V4_OneScanTap
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -26,14 +22,34 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Locate project root & prepare Gradle Wrapper
+        id: locate
+        run: |
+          PROJECT_DIR=$(dirname "$(find . -maxdepth 3 -name 'settings.gradle' -o -name 'settings.gradle.kts' | head -n 1)")
+          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "." ]; then
+            if [ -f "app/build.gradle" ] || [ -f "app/build.gradle.kts" ]; then
+              PROJECT_DIR="."
+            else
+              echo "ไม่พบโฟลเดอร์โปรเจกต์ Android (settings.gradle หรือ app/build.gradle)"
+              ls -la
+              exit 1
+            fi
+          fi
+          echo "Using project directory: $PROJECT_DIR"
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          cd "$PROJECT_DIR"
+          if [ ! -f "./gradlew" ]; then
+            gradle wrapper --gradle-version 8.4 --distribution-type bin
+          fi
+          chmod +x gradlew
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug
+        run: |
+          cd "${{ steps.locate.outputs.dir }}"
+          ./gradlew assembleDebug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: FollowExchangeTH_V4-debug-apk
-          path: FollowExchangeTH_V4_OneScanTap/app/build/outputs/apk/debug/app-debug.apk
+          path: "${{ steps.locate.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk"
